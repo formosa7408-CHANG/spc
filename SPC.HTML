@@ -1,0 +1,422 @@
+def create_html_spc_app_v2():
+    html_content = """
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SPC 智能監控系統 V2 (Web版)</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root { --primary: #1F497D; --secondary: #76933C; --bg: #f4f7f6; --white: #ffffff; --danger: #dc3545; --success: #28a745; --warning: #ffc107; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: var(--bg); margin: 0; padding: 20px; color: #333; }
+        .container { max-width: 1400px; margin: 0 auto; }
+        
+        header { background: var(--primary); color: var(--white); padding: 15px 20px; border-radius: 8px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); display: flex; justify-content: space-between; align-items: center; }
+        h1 { margin: 0; font-size: 1.5rem; }
+        
+        .settings-panel { background: var(--white); padding: 15px; border-radius: 8px; margin-top: 20px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); display: flex; gap: 20px; align-items: center; flex-wrap: wrap;}
+        .input-group { display: flex; flex-direction: column; }
+        .input-group label { font-size: 0.85rem; color: #666; margin-bottom: 5px; font-weight: bold; }
+        .input-group input { padding: 8px; border: 1px solid #ccc; border-radius: 4px; width: 100px; }
+        
+        .main-grid { display: grid; grid-template-columns: 40% 60%; gap: 20px; margin-top: 20px; }
+        
+        .data-panel { background: var(--white); padding: 20px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); overflow-x: auto; max-height: 800px; }
+        table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+        th { background: #eee; padding: 8px; text-align: center; border: 1px solid #ddd; position: sticky; top: 0; z-index: 10; }
+        td { border: 1px solid #ddd; padding: 4px; text-align: center; }
+        input.data-inp { width: 50px; padding: 4px; border: 1px solid transparent; text-align: center; background: #fafafa; font-size: 0.9rem;}
+        input.data-inp:focus { border: 2px solid var(--primary); background: #fff; outline: none; }
+        input.data-inp.ng { background-color: #ffcccc; color: var(--danger); font-weight: bold; }
+        
+        .stats-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 20px; }
+        .stat-card { background: #f8f9fa; padding: 10px; border-radius: 6px; text-align: center; border-left: 4px solid var(--primary); }
+        .stat-val { font-size: 1.2rem; font-weight: bold; color: var(--primary); }
+        .stat-label { font-size: 0.8rem; color: #666; }
+        
+        .charts-panel { background: var(--white); padding: 20px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); }
+        .chart-container { position: relative; height: 220px; width: 100%; margin-bottom: 25px; border-bottom: 1px dashed #ddd; padding-bottom: 10px; }
+        
+        .tabs { margin-top: 20px; }
+        .tab-btn { padding: 10px 20px; border: none; background: #ddd; cursor: pointer; border-radius: 5px 5px 0 0; font-weight: bold; color: #555; font-size: 1rem; }
+        .tab-btn.active { background: var(--primary); color: white; }
+        .tab-btn.geo { background: #ddd; }
+        .tab-btn.geo.active { background: var(--secondary); color: white; }
+        
+        .btn-export { background: var(--success); color: white; border: none; padding: 10px 20px; border-radius: 4px; cursor: pointer; font-size: 1rem; transition: 0.3s; }
+        .btn-export:hover { background: #218838; }
+        
+        /* 隱藏元素用的 class */
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <header>
+        <div>
+            <h1>📊 SPC 智能監控系統 V2</h1>
+            <small style="opacity: 0.9;">含 X-bar, R-Chart, Max-Chart (Web版)</small>
+        </div>
+        <button class="btn-export" onclick="exportToCSV()">📥 匯出 CSV</button>
+    </header>
+
+    <div class="tabs">
+        <button class="tab-btn active" onclick="switchTab('general')" id="btn-gen">📏 一般尺寸</button>
+        <button class="tab-btn geo" onclick="switchTab('geo')" id="btn-geo">◎ 幾何公差</button>
+    </div>
+
+    <div class="settings-panel">
+        <div class="input-group">
+            <label>規格中心 (Target)</label>
+            <input type="number" id="spec-target" value="3.0" onchange="updateSystem()">
+        </div>
+        <div class="input-group">
+            <label>公差上限 (+)</label>
+            <input type="number" id="spec-upper" value="0.05" onchange="updateSystem()">
+        </div>
+        <div class="input-group" id="grp-lower">
+            <label>公差下限 (-)</label>
+            <input type="number" id="spec-lower" value="0.05" onchange="updateSystem()">
+        </div>
+        <div style="flex-grow: 1;"></div>
+        <div class="stat-card" style="border-left-color: var(--warning); min-width: 150px;">
+            <div class="stat-val" id="status-badge" style="color: #666;">WAITING</div>
+            <div class="stat-label">判定狀態</div>
+        </div>
+    </div>
+
+    <div class="main-grid">
+        <div class="data-panel">
+            <h3>📝 數據輸入 (10組 x 10數據)</h3>
+            <table id="input-table">
+                </table>
+        </div>
+
+        <div class="charts-panel">
+            <div class="stats-grid">
+                <div class="stat-card">
+                    <div class="stat-val" id="val-avg">-</div>
+                    <div class="stat-label">總平均 (X-bar)</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-val" id="val-r">-</div>
+                    <div class="stat-label">平均全距 (R-bar)</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-val" id="val-cpk">-</div>
+                    <div class="stat-label">Cpk 能力值</div>
+                </div>
+                <div class="stat-card" style="border-left-color: var(--danger);">
+                    <div class="stat-val" id="val-ng" style="color: var(--danger);">-</div>
+                    <div class="stat-label">NG 總數</div>
+                </div>
+            </div>
+
+            <div class="chart-container">
+                <canvas id="chartX"></canvas>
+            </div>
+            
+            <div class="chart-container">
+                <canvas id="chartR"></canvas>
+            </div>
+            
+            <div class="chart-container hidden" id="cont-max">
+                <canvas id="chartMax"></canvas>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    // 系統全域變數
+    let mode = 'general'; // general 或 geo
+    let chartXInstance = null;
+    let chartRInstance = null;
+    let chartMaxInstance = null;
+    
+    const rows = 10; // 10組
+    const cols = 10; // 10個數據
+
+    window.onload = function() {
+        generateTable();
+        initCharts();
+        updateSystem();
+    };
+
+    // 切換分頁
+    function switchTab(newMode) {
+        mode = newMode;
+        
+        // 樣式切換
+        document.getElementById('btn-gen').classList.toggle('active', mode === 'general');
+        document.getElementById('btn-geo').classList.toggle('active', mode === 'geo');
+        
+        // 顯示控制
+        // 一般尺寸顯示下公差輸入，隱藏 Max 圖
+        // 幾何公差隱藏下公差輸入，顯示 Max 圖
+        const isGeo = (mode === 'geo');
+        document.getElementById('grp-lower').style.visibility = isGeo ? 'hidden' : 'visible';
+        document.getElementById('cont-max').classList.toggle('hidden', !isGeo);
+        
+        // 預設值切換
+        if(isGeo) {
+            document.getElementById('spec-target').value = 0; // 幾何中心為0
+            document.getElementById('spec-target').disabled = true;
+            document.getElementById('spec-upper').value = 0.02;
+        } else {
+            document.getElementById('spec-target').value = 3.0;
+            document.getElementById('spec-target').disabled = false;
+            document.getElementById('spec-upper').value = 0.05;
+        }
+        
+        updateSystem();
+    }
+
+    // 生成輸入表格
+    function generateTable() {
+        const table = document.getElementById('input-table');
+        let html = '<thead><tr><th>組</th>';
+        for(let j=1; j<=cols; j++) html += `<th>${j}</th>`;
+        html += '<th>Avg</th><th>R</th></tr></thead><tbody>';
+
+        for(let i=0; i<rows; i++) {
+            html += `<tr><td><strong>${i+1}</strong></td>`;
+            for(let j=0; j<cols; j++) {
+                html += `<td><input type="number" step="0.001" class="data-inp" id="cell-${i}-${j}" oninput="updateSystem()"></td>`;
+            }
+            html += `<td id="row-avg-${i}" style="color:#1F497D; font-weight:bold;">-</td><td id="row-r-${i}" style="color:#76933C; font-weight:bold;">-</td></tr>`;
+        }
+        html += '</tbody>';
+        table.innerHTML = html;
+    }
+
+    // 核心運算邏輯
+    function updateSystem() {
+        const target = parseFloat(document.getElementById('spec-target').value) || 0;
+        const upperTol = parseFloat(document.getElementById('spec-upper').value) || 0;
+        const lowerTol = parseFloat(document.getElementById('spec-lower').value) || 0;
+        
+        const USL = target + upperTol;
+        const LSL = (mode === 'general') ? (target - lowerTol) : 0;
+
+        let xData = [];   // X-bar
+        let rData = [];   // Range
+        let maxData = []; // Max (Geo)
+        
+        let grandSum = 0;
+        let grandRange = 0;
+        let validGroups = 0;
+        let totalNG = 0;
+
+        // 1. 遍歷表格
+        for(let i=0; i<rows; i++) {
+            let rowVals = [];
+            for(let j=0; j<cols; j++) {
+                let cell = document.getElementById(`cell-${i}-${j}`);
+                let val = parseFloat(cell.value);
+                
+                cell.classList.remove('ng'); // 重置樣式
+                
+                if(!isNaN(val)) {
+                    rowVals.push(val);
+                    // 判定 NG (一般看雙邊，幾何看單邊)
+                    if (val > USL || (mode === 'general' && val < LSL)) {
+                        cell.classList.add('ng');
+                        totalNG++;
+                    }
+                }
+            }
+
+            // 單組計算
+            if(rowVals.length === cols) {
+                let max = Math.max(...rowVals);
+                let min = Math.min(...rowVals);
+                let avg = rowVals.reduce((a,b)=>a+b, 0) / cols;
+                let range = max - min;
+                
+                document.getElementById(`row-avg-${i}`).innerText = avg.toFixed(3);
+                document.getElementById(`row-r-${i}`).innerText = range.toFixed(3);
+                
+                xData.push(avg);
+                rData.push(range);
+                maxData.push(max); // 專門給 Max Chart 用
+                
+                grandSum += avg;
+                grandRange += range;
+                validGroups++;
+            } else {
+                document.getElementById(`row-avg-${i}`).innerText = '-';
+                document.getElementById(`row-r-${i}`).innerText = '-';
+                xData.push(null);
+                rData.push(null);
+                maxData.push(null);
+            }
+        }
+
+        // 2. 統計運算 (如果有有效數據)
+        if(validGroups > 0) {
+            let xBarBar = grandSum / validGroups;
+            let rBar = grandRange / validGroups;
+            
+            // SPC 常數 (n=10)
+            const A2 = 0.308;
+            const D4 = 1.777;
+            const D3 = 0.223;
+            const d2 = 3.078;
+            
+            let sigma = rBar / d2;
+            
+            // 更新儀表板
+            document.getElementById('val-avg').innerText = xBarBar.toFixed(3);
+            document.getElementById('val-r').innerText = rBar.toFixed(3);
+            document.getElementById('val-ng').innerText = totalNG;
+            
+            // Cpk
+            let cpk = 0;
+            if(mode === 'general') {
+                let cpu = (USL - xBarBar) / (3*sigma);
+                let cpl = (xBarBar - LSL) / (3*sigma);
+                cpk = Math.min(cpu, cpl);
+            } else {
+                cpk = (USL - xBarBar) / (3*sigma); // 幾何單邊
+            }
+            document.getElementById('val-cpk').innerText = isFinite(cpk) ? cpk.toFixed(2) : '-';
+            
+            // 判定徽章
+            let badge = document.getElementById('status-badge');
+            if(totalNG > 0) {
+                badge.innerText = "❌ NG";
+                badge.style.color = "var(--danger)";
+            } else {
+                badge.innerText = "✅ PASS";
+                badge.style.color = "var(--success)";
+            }
+
+            // 3. 更新圖表界限與數據
+            // X-bar Limits
+            let ucl_x = xBarBar + A2 * rBar;
+            let lcl_x = xBarBar - A2 * rBar;
+            
+            // R Chart Limits
+            let ucl_r = D4 * rBar;
+            let lcl_r = D3 * rBar; // 0.223 * R_bar
+            
+            // 更新三張圖
+            updateChartData(chartXInstance, xData, ucl_x, xBarBar, lcl_x, "平均值 (Avg)");
+            updateChartData(chartRInstance, rData, ucl_r, rBar, lcl_r, "全距 (Range)");
+            
+            // Max Chart 只有一條界限 (USL)
+            updateChartData(chartMaxInstance, maxData, USL, null, null, "組內最大值 (Max)");
+
+        }
+    }
+
+    // 初始化圖表物件
+    function initCharts() {
+        const ctxX = document.getElementById('chartX').getContext('2d');
+        const ctxR = document.getElementById('chartR').getContext('2d');
+        const ctxMax = document.getElementById('chartMax').getContext('2d');
+
+        // 通用圖表設定
+        const labels = Array.from({length: 10}, (_, i) => `組${i+1}`);
+        const commonOptions = {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: { y: { beginAtZero: false } },
+            plugins: { legend: { position: 'top', align: 'end' } }
+        };
+
+        // 1. X-bar Chart
+        chartXInstance = new Chart(ctxX, {
+            type: 'line',
+            data: {
+                labels: labels,
+                datasets: [
+                    { label: '數據', data: [], borderColor: '#1F497D', tension: 0.1, borderWidth: 2 },
+                    { label: 'UCL', data: [], borderColor: '#dc3545', borderDash: [5,5], pointRadius: 0, borderWidth: 1 },
+                    { label: 'CL', data: [], borderColor: '#28a745', borderDash: [5,5], pointRadius: 0, borderWidth: 1 },
+                    { label: 'LCL', data: [], borderColor: '#dc3545', borderDash: [5,5], pointRadius: 0, borderWidth: 1 }
+                ]
+            },
+            options: { ...commonOptions, plugins: { title: { display: true, text: 'X-bar 管制圖 (平均值)' } } }
+        });
+
+        // 2. R Chart
+        chartRInstance = new Chart(ctxR, {
+            type: 'line',
+            data: {
+                labels: labels,
+                datasets: [
+                    { label: '數據', data: [], borderColor: '#76933C', tension: 0.1, borderWidth: 2 },
+                    { label: 'UCL', data: [], borderColor: '#dc3545', borderDash: [5,5], pointRadius: 0, borderWidth: 1 },
+                    { label: 'CL', data: [], borderColor: '#28a745', borderDash: [5,5], pointRadius: 0, borderWidth: 1 },
+                    { label: 'LCL', data: [], borderColor: '#dc3545', borderDash: [5,5], pointRadius: 0, borderWidth: 1 }
+                ]
+            },
+            options: { ...commonOptions, plugins: { title: { display: true, text: 'R Chart 管制圖 (全距)' } } }
+        });
+        
+        // 3. Max Chart (幾何用)
+        chartMaxInstance = new Chart(ctxMax, {
+            type: 'line',
+            data: {
+                labels: labels,
+                datasets: [
+                    { label: '數據', data: [], borderColor: '#FFC000', tension: 0.1, borderWidth: 2 },
+                    { label: 'USL', data: [], borderColor: '#dc3545', borderDash: [5,5], pointRadius: 0, borderWidth: 2 }
+                    // Max Chart 不需要 CL/LCL
+                ]
+            },
+            options: { 
+                ...commonOptions, 
+                plugins: { title: { display: true, text: 'Max Chart (組內最大值監控)' } },
+                scales: { y: { beginAtZero: true } } // 幾何公差從0開始
+            }
+        });
+    }
+
+    function updateChartData(chart, data, ucl, cl, lcl, label) {
+        chart.data.datasets[0].data = data;
+        chart.data.datasets[0].label = label;
+        
+        // 如果有 UCL
+        if(chart.data.datasets[1]) chart.data.datasets[1].data = new Array(10).fill(ucl);
+        // 如果有 CL (Max Chart 沒有)
+        if(cl !== null && chart.data.datasets[2]) chart.data.datasets[2].data = new Array(10).fill(cl);
+        // 如果有 LCL
+        if(lcl !== null && chart.data.datasets[3]) chart.data.datasets[3].data = new Array(10).fill(lcl);
+        
+        chart.update();
+    }
+    
+    function exportToCSV() {
+        let csv = "\uFEFFGroup,1,2,3,4,5,6,7,8,9,10,Avg,R\n";
+        for(let i=0; i<rows; i++) {
+            let row = [`第${i+1}組`];
+            for(let j=0; j<cols; j++) row.push(document.getElementById(`cell-${i}-${j}`).value);
+            row.push(document.getElementById(`row-avg-${i}`).innerText);
+            row.push(document.getElementById(`row-r-${i}`).innerText);
+            csv += row.join(",") + "\n";
+        }
+        const link = document.createElement("a");
+        link.href = "data:text/csv;charset=utf-8," + encodeURI(csv);
+        link.download = "SPC_Data.csv";
+        link.click();
+    }
+</script>
+
+</body>
+</html>
+    """
+    
+    filename = "SPC_Web_App_V2.html"
+    with open(filename, "w", encoding='utf-8') as f:
+        f.write(html_content)
+    
+    print(f"✅ V2 版網頁已生成：{filename}")
+    print("  - 一般尺寸模式：顯示 X-bar 與 R Chart")
+    print("  - 幾何公差模式：顯示 X-bar, R Chart, 以及 Max Chart (共三張圖)")
+
+create_html_spc_app_v2()
